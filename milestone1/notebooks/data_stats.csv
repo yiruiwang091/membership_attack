@@ -1,0 +1,4 @@
+Split,Number of samples,Mean length (words),Max length (words),Min length (words),Mean length (chars),Max length (chars),Min length (chars)
+train,50000,283.85,839,94,1956.12,5571,695
+validation,10000,282.57,719,102,1949.65,4818,761
+test,15000,283.73,794,101,1956.9,5312,716
