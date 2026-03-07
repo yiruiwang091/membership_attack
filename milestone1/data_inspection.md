@@ -46,7 +46,7 @@ The train and validation splits are labeled with binary membership indicators, w
 
 ## Descriptive statistics
 
-Word length is measured in **whitespace-separated words**.
+Word length is measured in whitespace-separated words.
 
 | Split | Number of samples | Mean length (word) | Max length (word) | Min length (word) | Mean length (chars) | Max length (chars) | Min length (chars) |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -69,8 +69,6 @@ These statistics show that:
 ## Sample inputs and outputs
 
 Below are some examples from the official dataset.
-
----
 
 ### Sample 1 — train
 
@@ -287,7 +285,6 @@ The patient is a 58-year-old male with a significant past medical history of hyp
 ## Summary observations
 
 * The dataset consists of long-form synthetic clinical narratives, mostly in discharge-summary or hospital-course format.
-* The model input is plain text, while the out is a binary membership label.
-* The train and validation splits are fully labeled and exactly balanced between members and non-members.
+* The model input is plain text, while the output is a binary membership label.
+* The train and validation splits are fully labeled and exactly balanced between members and non-members, which is helpful for baseline development and validation.
 * The test split has the same text format and similar length distribution, but all `is_member` values are missing and must be predicted.
-* Basic descriptive statistics suggest the three splits are closely matched in text length characteristics.
