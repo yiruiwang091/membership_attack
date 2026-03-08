@@ -15,6 +15,7 @@ The project is organized into milestone documents, analysis notebooks, and Kaggl
 ```text
 .
 ├── milestone1/
+│   ├── COLX_531_progress_report_milestone1_team_WYFY.pdf
 │   ├── data_inspection.md
 │   └── teamwork_contract.md
 │
@@ -37,15 +38,15 @@ The project is organized into milestone documents, analysis notebooks, and Kaggl
 
 ### `milestone1/`
 
-This folder contains milestone-specific written documents required for Lab3 – Milestone 1.
+This folder contains milestone-specific written documents required for Milestone 1.
 
-- `README.md`
-A description of milestone 1 and pointers to relevant code and analysis in the repository.
+- `COLX_531_progress_report_milestone1_team_WYFY.pdf`\
+The official progress report submitted for Milestone 1, including the task description, dataset analysis, review of background papers, evaluation metrics, the baseline method, and team contributions.
 
-- `data_inspection.md`
+- `data_inspection.md`\
 Contains examples of the dataset inputs and outputs, along with brief explanations used in the report.
 
-- `teamwork_contract.md`
+- `teamwork_contract.md`\
 The teamwork contract describing group expectations, collaboration workflow, and communication rules.
 
 ---
@@ -54,13 +55,13 @@ The teamwork contract describing group expectations, collaboration workflow, and
 
 This folder contains all analysis notebooks and supporting outputs used in the milestone.
 
-- `data_inspection.ipynb`
+- `data_inspection.ipynb`\
 Loads the official dataset and displays example samples used in data_inspection.md.
 
-- `baseline_eval.ipynb`
+- `baseline_eval.ipynb`\
 Implements the Week 1 baseline method for membership prediction.
 
-- `evaluation_metric.ipynb-
+- `evaluation_metric.ipynb`\
 Demonstrates how the official evaluation metrics (e.g., ROC-AUC and TPR@FPR) are computed.
 
 Supporting files generated during analysis:
@@ -75,12 +76,10 @@ Supporting files generated during analysis:
 
 ### `submissions/`
 
-This folder contains prediction files submitted to the Kaggle competition.
+This folder contains prediction files submitted to the Kaggle competition as well as prediction outputs used for evaluation and analysis.
 
-- `week1_dev_predictions.csv`
+- `week1_dev_predictions.csv`\
 Development predictions used for local evaluation.
 
-- `week1_submission.csv`
+- `week1_submission.csv`\
 Kaggle submission file generated from the baseline model.
-
-
