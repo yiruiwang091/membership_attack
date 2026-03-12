@@ -60,6 +60,7 @@ def run_method(
     skip_train: bool,
     output_dir: str,
     batch_size: int = 1,
+    submission_only: bool = False,
 ) -> dict:
     print(f"\n{'='*60}")
     print(f"Method: {method.name}")
@@ -75,27 +76,30 @@ def run_method(
         method.train(train_texts, train_labels)
         method.save_checkpoint()
 
-    # --- Dev evaluation -----------------------------------------------------
-    print("Scoring dev set …")
-    dev_scores = _score_in_batches(method, dev_texts, "dev", batch_size)
-
-    auc = roc_auc_score(dev_labels, dev_scores)
-    tpr = tpr_at_fpr(dev_labels, dev_scores, target_fpr=0.1)
-    print(f"  AUC            : {auc:.4f}")
-    print(f"  TPR @ FPR=0.1  : {tpr:.4f}")
-
     os.makedirs(output_dir, exist_ok=True)
-    dev_df = pd.DataFrame({
-        "id":        range(len(dev_texts)),
-        "is_member": dev_scores,
-        "label":     dev_labels,
-    })
-    dev_df.to_csv(os.path.join(output_dir, f"{method.name}_dev.csv"), index=False)
+    auc, tpr = None, None
 
-    metrics_df = pd.DataFrame([{"method": method.name, "auc": auc, "tpr@fpr=0.1": tpr}])
-    metrics_path = os.path.join(output_dir, f"{method.name}_metrics.csv")
-    metrics_df.to_csv(metrics_path, index=False)
-    print(f"  Saved metrics   → {method.name}_metrics.csv")
+    if not submission_only:
+        # --- Dev evaluation -------------------------------------------------
+        print("Scoring dev set …")
+        dev_scores = _score_in_batches(method, dev_texts, "dev", batch_size)
+
+        auc = roc_auc_score(dev_labels, dev_scores)
+        tpr = tpr_at_fpr(dev_labels, dev_scores, target_fpr=0.1)
+        print(f"  AUC            : {auc:.4f}")
+        print(f"  TPR @ FPR=0.1  : {tpr:.4f}")
+
+        dev_df = pd.DataFrame({
+            "id":        range(len(dev_texts)),
+            "is_member": dev_scores,
+            "label":     dev_labels,
+        })
+        dev_df.to_csv(os.path.join(output_dir, f"{method.name}_dev.csv"), index=False)
+
+        metrics_df = pd.DataFrame([{"method": method.name, "auc": auc, "tpr@fpr=0.1": tpr}])
+        metrics_path = os.path.join(output_dir, f"{method.name}_metrics.csv")
+        metrics_df.to_csv(metrics_path, index=False)
+        print(f"  Saved metrics   → {method.name}_metrics.csv")
 
     # --- Test predictions ---------------------------------------------------
     print("Scoring test set …")
@@ -129,6 +133,10 @@ def main():
         "--batch_size", type=int, default=1,
         help="Number of texts to score per predict() call (default: 1)"
     )
+    parser.add_argument(
+        "--submission_only", action="store_true",
+        help="Skip dev evaluation; only score test set and write submission CSVs"
+    )
     args = parser.parse_args()
 
     # --- Load dataset -------------------------------------------------------
@@ -157,6 +165,7 @@ def main():
             skip_train=args.skip_train,
             output_dir=args.output_dir,
             batch_size=args.batch_size,
+            submission_only=args.submission_only,
         )
         results.append(row)
 
