@@ -32,17 +32,25 @@ METHOD_REGISTRY = {
 # Metrics
 # ---------------------------------------------------------------------------
 
-def tpr_at_fpr(labels, scores, target_fpr: float = 0.1) -> float:
-    """Return TPR at the threshold where FPR is closest to target_fpr."""
+def tpr_at_fpr(labels, scores, target_fpr=0.1):
     fpr, tpr, _ = roc_curve(labels, scores)
-    idx = np.searchsorted(fpr, target_fpr)
-    idx = min(idx, len(tpr) - 1)
-    return float(tpr[idx])
+    mask = fpr <= target_fpr
+    if not np.any(mask):
+        return 0.0
+    return float(tpr[mask].max())
 
 
 # ---------------------------------------------------------------------------
 # Core pipeline
 # ---------------------------------------------------------------------------
+
+def _score_in_batches(method: MIAMethod, texts, desc: str, batch_size: int) -> list:
+    scores = []
+    for i in tqdm(range(0, len(texts), batch_size), desc=desc):
+        batch = texts[i : i + batch_size]
+        scores.extend(method.predict(batch))
+    return scores
+
 
 def run_method(
     method: MIAMethod,
@@ -51,6 +59,7 @@ def run_method(
     test_texts,  test_ids,
     skip_train: bool,
     output_dir: str,
+    batch_size: int = 1,
 ) -> dict:
     print(f"\n{'='*60}")
     print(f"Method: {method.name}")
@@ -68,9 +77,7 @@ def run_method(
 
     # --- Dev evaluation -----------------------------------------------------
     print("Scoring dev set …")
-    dev_scores = []
-    for text in tqdm(dev_texts, desc="dev"):
-        dev_scores.append(method.predict([text])[0])
+    dev_scores = _score_in_batches(method, dev_texts, "dev", batch_size)
 
     auc = roc_auc_score(dev_labels, dev_scores)
     tpr = tpr_at_fpr(dev_labels, dev_scores, target_fpr=0.1)
@@ -92,9 +99,7 @@ def run_method(
 
     # --- Test predictions ---------------------------------------------------
     print("Scoring test set …")
-    test_scores = []
-    for text in tqdm(test_texts, desc="test"):
-        test_scores.append(method.predict([text])[0])
+    test_scores = _score_in_batches(method, test_texts, "test", batch_size)
     test_df = pd.DataFrame({"id": test_ids, "is_member": test_scores})
     test_df.to_csv(os.path.join(output_dir, f"{method.name}_submission.csv"), index=False)
     print(f"  Saved submission → {method.name}_submission.csv")
@@ -119,6 +124,10 @@ def main():
     parser.add_argument(
         "--output_dir", default="results",
         help="Directory to write CSVs and summary table"
+    )
+    parser.add_argument(
+        "--batch_size", type=int, default=1,
+        help="Number of texts to score per predict() call (default: 1)"
     )
     args = parser.parse_args()
 
@@ -147,6 +156,7 @@ def main():
             test_texts,  test_ids,
             skip_train=args.skip_train,
             output_dir=args.output_dir,
+            batch_size=args.batch_size,
         )
         results.append(row)
 
