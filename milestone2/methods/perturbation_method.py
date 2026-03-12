@@ -12,8 +12,8 @@ and scores the example as:
 Higher scores indicate that the original text is more stable under perturbation,
 which is treated as stronger evidence that the text was seen during training.
 
-The implementation loads a causal LM and tokenizer from `MODEL_ID`, evaluates
-texts in batches, truncates inputs to the model context window, and stores a
+TThe implementation loads the causal LM from `MODEL_ID` and a compatible
+tokenizer from `TOKENIZER_ID`, evaluates texts in batches, truncates inputs to the model context window, and stores a
 small JSON checkpoint containing method metadata rather than model weights.
 """
 
@@ -93,6 +93,7 @@ NEIGHBOR_FNS: List[Callable[[str], str]] = [
 
 class PerturbationMethod(MIAMethod):
     MODEL_ID = "UBC-SLIME/colx_531_smollm2-360m"
+    TOKENIZER_ID = "HuggingFaceTB/SmolLM2-360M"
 
     def __init__(self, checkpoint_dir: str = "checkpoints/perturbation", internal_batch_size: int = 4):
         super().__init__(checkpoint_dir)
@@ -152,7 +153,8 @@ class PerturbationMethod(MIAMethod):
     def _load_model(self, model_id: str | None = None) -> None:
         model_id = model_id or self.MODEL_ID
         dtype = torch.float16 if self.device == "cuda" else torch.float32
-        self.tokenizer = AutoTokenizer.from_pretrained(model_id)
+
+        self.tokenizer = AutoTokenizer.from_pretrained(self.TOKENIZER_ID, use_fast=True)
         if self.tokenizer.pad_token is None:
             self.tokenizer.pad_token = self.tokenizer.eos_token
 
