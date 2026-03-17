@@ -2,8 +2,8 @@
 Evaluation pipeline for MIA methods.
 
 Usage:
-    python milestone2/evaluate.py --methods zlib likelihood_ratio perturbation
-    python milestone2/evaluate.py --methods zlib --skip_train --output_dir results/
+    python milestone2/evaluate.py --methods zlib likelihood_ratio perturbation windowed_calibrated
+    python milestone2/evaluate.py --methods windowed_calibrated --skip_train --output_dir results/
 """
 
 import argparse
@@ -15,16 +15,17 @@ from datasets import load_dataset
 from sklearn.metrics import roc_auc_score, roc_curve
 
 from milestone2.base_method import MIAMethod
-from milestone2.methods import ZlibMethod, LikelihoodRatioMethod, PerturbationMethod
+from milestone2.methods import ZlibMethod, LikelihoodRatioMethod, PerturbationMethod, WindowedCalibratedMethod
 
 
 # ---------------------------------------------------------------------------
 # Registry: add new methods here
 # ---------------------------------------------------------------------------
 METHOD_REGISTRY = {
-    "zlib":              lambda: ZlibMethod(mode="combined"),
-    "likelihood_ratio":  LikelihoodRatioMethod,
-    "perturbation":      PerturbationMethod,
+    "zlib":                lambda: ZlibMethod(mode="combined"),
+    "likelihood_ratio":    LikelihoodRatioMethod,
+    "perturbation":        PerturbationMethod,
+    "windowed_calibrated": WindowedCalibratedMethod,
 }
 
 
