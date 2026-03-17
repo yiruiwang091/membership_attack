@@ -1,13 +1,10 @@
 """Window-based calibrated membership inference method.
 
-This method is designed to plug into the existing milestone2 evaluation
-pipeline without changing evaluate.py. It follows the MIAMethod API and
+This method follows the MIAMethod API and
 uses the same target/reference model setting as the likelihood-ratio
 baseline, but augments it with localized window-based features inspired by
 recent work on window-based comparison attacks.
 
-High-level idea
----------------
 1. Compute per-token negative log-likelihoods under:
    - the fine-tuned target model
    - the pre-trained base/reference model
@@ -31,6 +28,7 @@ from __future__ import annotations
 
 import os
 import pickle
+import sys
 import zlib
 from dataclasses import dataclass
 from typing import Iterable, List, Sequence
@@ -103,6 +101,7 @@ class WindowedCalibratedMethod(MIAMethod):
         X = self._extract_features(texts)
         y = np.asarray(labels, dtype=np.int64)
 
+        print("Fitting logistic regression classifier ...", flush=True)
         self.classifier = Pipeline(
             steps=[
                 ("scaler", StandardScaler()),
@@ -118,6 +117,7 @@ class WindowedCalibratedMethod(MIAMethod):
             ]
         )
         self.classifier.fit(X, y)
+        print("Classifier fitted.", flush=True)
 
     def predict(self, texts: List[str]) -> List[float]:
         if self.classifier is None:
@@ -135,8 +135,10 @@ class WindowedCalibratedMethod(MIAMethod):
             "feature_names": self.feature_names,
             "classifier": self.classifier,
         }
-        with open(os.path.join(self.checkpoint_dir, "windowed_calibrated.pkl"), "wb") as f:
+        path = os.path.join(self.checkpoint_dir, "windowed_calibrated.pkl")
+        with open(path, "wb") as f:
             pickle.dump(payload, f)
+        print(f"Checkpoint saved to {path}", flush=True)
 
     def load_checkpoint(self) -> None:
         ckpt_path = os.path.join(self.checkpoint_dir, "windowed_calibrated.pkl")
@@ -146,13 +148,25 @@ class WindowedCalibratedMethod(MIAMethod):
         self.feature_names = payload["feature_names"]
         self.classifier = payload["classifier"]
 
+        # Validate that loaded checkpoint matches current feature config
+        expected_names = self._build_feature_names()
+        if len(self.feature_names) != len(expected_names):
+            print(
+                f"WARNING: checkpoint has {len(self.feature_names)} features "
+                f"but current config expects {len(expected_names)}. "
+                f"Using checkpoint config.",
+                file=sys.stderr,
+                flush=True,
+            )
+        print(f"Checkpoint loaded from {ckpt_path}", flush=True)
+
     # ------------------------------------------------------------------
     # Model helpers
     # ------------------------------------------------------------------
     def _pick_device(self) -> torch.device:
         if torch.cuda.is_available():
             return torch.device("cuda")
-        if torch.backends.mps.is_available():
+        if hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
             return torch.device("mps")
         return torch.device("cpu")
 
@@ -160,20 +174,25 @@ class WindowedCalibratedMethod(MIAMethod):
         if self.tokenizer is not None and self.target_model is not None and self.reference_model is not None:
             return
 
+        print(f"Loading tokenizer from {self.cfg.reference_model_name} ...", flush=True)
         self.tokenizer = AutoTokenizer.from_pretrained(self.cfg.reference_model_name)
         if self.tokenizer.pad_token is None:
             self.tokenizer.pad_token = self.tokenizer.eos_token
 
-        torch_dtype = torch.float16 if self.device.type == "cuda" else torch.float32
+        # Use dtype (not the deprecated torch_dtype) and pick float16 only on CUDA
+        model_dtype = torch.float16 if self.device.type == "cuda" else torch.float32
 
+        print(f"Loading target model from {self.cfg.target_model_name} ...", flush=True)
         self.target_model = AutoModelForCausalLM.from_pretrained(
             self.cfg.target_model_name,
-            torch_dtype=torch_dtype,
+            dtype=model_dtype,
             low_cpu_mem_usage=True,
         ).to(self.device)
+
+        print(f"Loading reference model from {self.cfg.reference_model_name} ...", flush=True)
         self.reference_model = AutoModelForCausalLM.from_pretrained(
             self.cfg.reference_model_name,
-            torch_dtype=torch_dtype,
+            dtype=model_dtype,
             low_cpu_mem_usage=True,
         ).to(self.device)
 
@@ -184,6 +203,15 @@ class WindowedCalibratedMethod(MIAMethod):
 
         self.target_model.eval()
         self.reference_model.eval()
+        print(f"Models loaded on {self.device}.", flush=True)
+
+    def _release_models(self) -> None:
+        """Free GPU/CPU memory occupied by the LMs."""
+        self.target_model = None
+        self.reference_model = None
+        self.tokenizer = None
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
 
     # ------------------------------------------------------------------
     # Feature extraction
@@ -191,6 +219,8 @@ class WindowedCalibratedMethod(MIAMethod):
     def _extract_features(self, texts: Sequence[str]) -> np.ndarray:
         self._ensure_models()
         rows = []
+        total = len(texts)
+        processed = 0
         for batch in self._batched(texts, self.cfg.model_batch_size):
             enc = self.tokenizer(
                 list(batch),
@@ -206,6 +236,9 @@ class WindowedCalibratedMethod(MIAMethod):
 
             for text, tgt, ref in zip(batch, target_losses, reference_losses):
                 rows.append(self._build_features_for_text(text, tgt, ref))
+
+            processed = min(processed + len(batch), total)
+            print(f"  Feature extraction: {processed}/{total}", flush=True)
 
         return np.asarray(rows, dtype=np.float32)
 
@@ -235,6 +268,11 @@ class WindowedCalibratedMethod(MIAMethod):
         if len(target_losses) == 0 or len(reference_losses) == 0:
             return np.zeros(len(self.feature_names), dtype=np.float32)
 
+        # --- FIX: ensure both arrays have the same length ---
+        min_len = min(len(target_losses), len(reference_losses))
+        target_losses = target_losses[:min_len]
+        reference_losses = reference_losses[:min_len]
+
         delta = reference_losses - target_losses
         tgt_mean = float(target_losses.mean())
         ref_mean = float(reference_losses.mean())
@@ -247,7 +285,7 @@ class WindowedCalibratedMethod(MIAMethod):
         features = [
             float(delta.mean()),
             float(np.median(delta)),
-            float(delta.std()),
+            float(delta.std()) if len(delta) > 1 else 0.0,
             float((delta > 0).mean()),
             float(np.max(delta)),
             float(np.min(delta)),
@@ -255,8 +293,8 @@ class WindowedCalibratedMethod(MIAMethod):
             self._mean_top_fraction(delta, 0.05),
             tgt_mean,
             ref_mean,
-            float(target_losses.std()),
-            float(reference_losses.std()),
+            float(target_losses.std()) if len(target_losses) > 1 else 0.0,
+            float(reference_losses.std()) if len(reference_losses) > 1 else 0.0,
             ref_mean / max(tgt_mean, 1e-6),
             float(np.log1p(token_len)),
             float(np.log1p(word_len)),
@@ -275,8 +313,12 @@ class WindowedCalibratedMethod(MIAMethod):
         if n == 0:
             return 0.0, 0.0
         w = min(window_size, n)
+        if w < 1:
+            return 0.0, 0.0
         kernel = np.ones(w, dtype=np.float32)
         window_sums = np.convolve(delta, kernel, mode="valid")
+        if len(window_sums) == 0:
+            return 0.0, 0.0
         sign_ratio = float((window_sums > 0).mean())
         max_window_mean = float(window_sums.max() / w)
         return sign_ratio, max_window_mean
