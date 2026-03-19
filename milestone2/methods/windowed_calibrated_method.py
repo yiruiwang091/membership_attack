@@ -35,6 +35,7 @@ from typing import Iterable, List, Sequence
 
 import numpy as np
 import torch
+from tqdm import tqdm
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
@@ -54,7 +55,7 @@ class _ModelConfig:
     target_model_name: str = "UBC-SLIME/colx_531_smollm2-360m"
     reference_model_name: str = "HuggingFaceTB/SmolLM2-360M"
     max_length: int = 1024
-    model_batch_size: int = 4
+    model_batch_size: int = 16
     window_sizes: tuple = (4, 8, 16, 32)
     random_state: int = 42
 
@@ -68,7 +69,7 @@ class WindowedCalibratedMethod(MIAMethod):
         target_model_name: str = "UBC-SLIME/colx_531_smollm2-360m",
         reference_model_name: str = "HuggingFaceTB/SmolLM2-360M",
         max_length: int = 1024,
-        model_batch_size: int = 4,
+        model_batch_size: int = 16,
         window_sizes: Sequence[int] = (4, 8, 16, 32),
         random_state: int = 42,
     ):
@@ -174,27 +175,31 @@ class WindowedCalibratedMethod(MIAMethod):
         if self.tokenizer is not None and self.target_model is not None and self.reference_model is not None:
             return
 
-        print(f"Loading tokenizer from {self.cfg.reference_model_name} ...", flush=True)
-        self.tokenizer = AutoTokenizer.from_pretrained(self.cfg.reference_model_name)
-        if self.tokenizer.pad_token is None:
-            self.tokenizer.pad_token = self.tokenizer.eos_token
+        with tqdm(total=3, desc="Loading models", unit="model") as pbar:
+            pbar.set_description(f"Loading tokenizer ({self.cfg.reference_model_name})")
+            self.tokenizer = AutoTokenizer.from_pretrained(self.cfg.reference_model_name)
+            if self.tokenizer.pad_token is None:
+                self.tokenizer.pad_token = self.tokenizer.eos_token
+            pbar.update(1)
 
-        # Use dtype (not the deprecated torch_dtype) and pick float16 only on CUDA
-        model_dtype = torch.float16 if self.device.type == "cuda" else torch.float32
+            # Use dtype (not the deprecated torch_dtype) and pick float16 only on CUDA
+            model_dtype = torch.float16 if self.device.type == "cuda" else torch.float32
 
-        print(f"Loading target model from {self.cfg.target_model_name} ...", flush=True)
-        self.target_model = AutoModelForCausalLM.from_pretrained(
-            self.cfg.target_model_name,
-            dtype=model_dtype,
-            low_cpu_mem_usage=True,
-        ).to(self.device)
+            pbar.set_description(f"Loading target model ({self.cfg.target_model_name})")
+            self.target_model = AutoModelForCausalLM.from_pretrained(
+                self.cfg.target_model_name,
+                dtype=model_dtype,
+                low_cpu_mem_usage=True,
+            ).to(self.device)
+            pbar.update(1)
 
-        print(f"Loading reference model from {self.cfg.reference_model_name} ...", flush=True)
-        self.reference_model = AutoModelForCausalLM.from_pretrained(
-            self.cfg.reference_model_name,
-            dtype=model_dtype,
-            low_cpu_mem_usage=True,
-        ).to(self.device)
+            pbar.set_description(f"Loading reference model ({self.cfg.reference_model_name})")
+            self.reference_model = AutoModelForCausalLM.from_pretrained(
+                self.cfg.reference_model_name,
+                dtype=model_dtype,
+                low_cpu_mem_usage=True,
+            ).to(self.device)
+            pbar.update(1)
 
         if self.target_model.config.pad_token_id is None:
             self.target_model.config.pad_token_id = self.tokenizer.pad_token_id
@@ -220,25 +225,25 @@ class WindowedCalibratedMethod(MIAMethod):
         self._ensure_models()
         rows = []
         total = len(texts)
-        processed = 0
-        for batch in self._batched(texts, self.cfg.model_batch_size):
-            enc = self.tokenizer(
-                list(batch),
-                return_tensors="pt",
-                padding=True,
-                truncation=True,
-                max_length=self.cfg.max_length,
-            )
-            enc = {k: v.to(self.device) for k, v in enc.items()}
+        n_batches = (total + self.cfg.model_batch_size - 1) // self.cfg.model_batch_size
+        with tqdm(total=total, desc="Extracting features", unit="text") as pbar:
+            for batch in self._batched(texts, self.cfg.model_batch_size):
+                enc = self.tokenizer(
+                    list(batch),
+                    return_tensors="pt",
+                    padding=True,
+                    truncation=True,
+                    max_length=self.cfg.max_length,
+                )
+                enc = {k: v.to(self.device) for k, v in enc.items()}
 
-            target_losses = self._per_token_losses(self.target_model, enc)
-            reference_losses = self._per_token_losses(self.reference_model, enc)
+                target_losses = self._per_token_losses(self.target_model, enc)
+                reference_losses = self._per_token_losses(self.reference_model, enc)
 
-            for text, tgt, ref in zip(batch, target_losses, reference_losses):
-                rows.append(self._build_features_for_text(text, tgt, ref))
+                for text, tgt, ref in zip(batch, target_losses, reference_losses):
+                    rows.append(self._build_features_for_text(text, tgt, ref))
 
-            processed = min(processed + len(batch), total)
-            print(f"  Feature extraction: {processed}/{total}", flush=True)
+                pbar.update(len(batch))
 
         return np.asarray(rows, dtype=np.float32)
 

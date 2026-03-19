@@ -9,7 +9,8 @@
 cd "$(dirname "$0")/.."   # run from repo root so imports resolve
 
 python -m milestone2.evaluate \
-    --methods zlib likelihood_ratio perturbation \
+    --methods windowed_calibrated \
     --output_dir milestone2/results \
+    --skip_train \
     --batch_size 32 \
     "$@"
