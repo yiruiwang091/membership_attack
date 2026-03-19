@@ -2,8 +2,8 @@
 Evaluation pipeline for MIA methods.
 
 Usage:
-    python milestone2/evaluate.py --methods zlib likelihood_ratio perturbation windowed_calibrated
-    python milestone2/evaluate.py --methods windowed_calibrated --skip_train --output_dir results/
+    python milestone2&3/evaluate.py --methods zlib likelihood_ratio perturbation windowed_calibrated
+    python milestone2&3/evaluate.py --methods windowed_calibrated --skip_train --output_dir results/
 """
 
 import argparse
