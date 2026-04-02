@@ -1,0 +1,12 @@
+{
+  "auc": 0.5058888888888889,
+  "tpr@fpr=0.1": 0.12333333333333334,
+  "n_total_rows": 1200,
+  "n_eval_rows": 1200,
+  "n_missing_score": 0,
+  "n_missing_label": 0,
+  "positive_rate": 0.25,
+  "target_fpr": 0.1,
+  "method": "multi_feature_ensemble_dev",
+  "prediction_file": "milestone5/results/multi_feature_ensemble_dev_predictions.csv"
+}
