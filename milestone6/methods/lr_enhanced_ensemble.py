@@ -632,7 +632,7 @@ def main() -> None:
     if not args.skip_dev:
         print(
             f"\nEvaluate with:\n"
-            f"  python milestone5/evaluate.py "
+            f"  python milestone6/evaluate.py "
             f"--pred {output_dir}/{args.method_name}_dev_predictions.csv "
             f"--output-dir {output_dir}"
         )
